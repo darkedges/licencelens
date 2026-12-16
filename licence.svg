@@ -1,0 +1,34 @@
+<svg viewBox="0 0 400 252" xmlns="http://www.w3.org/2000/svg">
+<defs>
+  <linearGradient id="base" x1="0" x2="1" y1=".2" y2=".7"><stop stop-color="#c8e7ff"/><stop offset=".43" stop-color="#9dcaff"/><stop offset=".78" stop-color="#92acf9"/><stop offset="1" stop-color="#82d5fb"/></linearGradient>
+  <linearGradient id="foil" x1=".1" y1="0" x2="1" y2=".7"><stop stop-color="#fff"/><stop offset=".3" stop-color="#bdefff"/><stop offset=".52" stop-color="#d4c9ff"/><stop offset=".8" stop-color="#82fafb"/><stop offset="1" stop-color="#fff"/></linearGradient>
+  <clipPath id="cut"><rect width="400" height="252" rx="18"/></clipPath>
+  <clipPath id="pic"><rect x="26" y="76" width="102" height="123" rx="9"/></clipPath>
+  <path id="wave" d="M-20 140Q90 -30 222 120T435 56" stroke="white" stroke-width="1.2" fill="none"/>
+  <g id="waves"><use href="#wave" y="0"/><use href="#wave" y="5"/><use href="#wave" y="10"/><use href="#wave" y="15"/><use href="#wave" y="20"/><use href="#wave" y="25"/><use href="#wave" y="30"/><use href="#wave" y="35"/><use href="#wave" y="40"/><use href="#wave" y="45"/><use href="#wave" y="50"/><use href="#wave" y="55"/><use href="#wave" y="60"/><use href="#wave" y="65"/></g>
+  <path id="star" d="M0 -10 2 -3 9 -5 4 1 8 7 1 4 -4 10 -4 3 -11 2 -4 -2 -7 -9 0 -5Z" fill="white"/>
+</defs>
+<g clip-path="url(#cut)">
+  <rect width="400" height="252" fill="url(#base)"/>
+  <path fill="#719cf1" opacity=".5" d="M0 241Q130 78 260 199T440 43V280H0Z"/>
+  <use href="#waves" opacity=".38" transform="rotate(19 200 128)"/>
+  <use href="#waves" opacity=".5" transform="translate(-50 55) scale(1.15 1)"/>
+  <use href="#waves" opacity=".4" transform="translate(0 -112)"/>
+  <g font-family="Arial,sans-serif" font-weight="bold" fill="#214683">
+    <text x="26" y="45" font-size="23" letter-spacing="1.8">VICTORIA</text>
+    <text x="169" y="44" font-size="16" letter-spacing="1">DRIVER LICENCE</text>
+  </g>
+  <path d="M26 58H374" stroke="#4566ad" stroke-width="1.5" opacity=".45"/>
+  <g clip-path="url(#pic)">
+    <rect x="26" y="76" width="102" height="123" fill="#edf7ff" opacity=".75"/>
+    <g fill="#618fdc"><circle cx="77" cy="121" r="27"/><path d="M23 207Q31 157 77 157T131 207Z"/></g>
+  </g>
+  <g fill="#325aab"><rect x="149" y="82" width="132" height="10" rx="5"/><rect x="149" y="103" width="96" height="10" rx="5"/></g>
+  <path d="M153 147h119m-119 21h87m-87 21h58M30 221h74" fill="none" stroke="#4b7bc7" stroke-width="8" stroke-linecap="round"/>
+  <g opacity=".85"><use href="#star" x="334" y="83"/><use href="#star" x="303" y="111"/><use href="#star" x="362" y="105"/><use href="#star" x="332" y="150"/></g>
+  <circle cx="336" cy="198" r="33" fill="url(#foil)" opacity=".9"/>
+  <circle cx="336" cy="198" r="27" stroke="#84a8da" fill="none" stroke-dasharray="2 3" stroke-width="3"/>
+  <path d="M319 188h34l-17 24Z" fill="#7ea0dc"/>
+</g>
+<rect x="1" y="1" width="398" height="250" rx="17" stroke="white" stroke-opacity=".72" stroke-width="2" fill="none"/>
+</svg>

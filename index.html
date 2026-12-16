@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval' https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.5/dist/index.global.js; connect-src 'self' data: https://api.openai.com; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <title>LicenceLens · Victorian licence scanner</title>
+  <link rel="icon" href="mark.svg">
+  <link rel="stylesheet" href="style.css">
+  <script async src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.5/dist/index.global.js" crossorigin="anonymous" integrity="sha384-t+qLIxS5zM/KF99/doWY+dxTsavdvgayaZt8A9ntLsUjEkiXzYl5M3Ij8zVFPL9j"></script>
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <svg hidden xmlns="http://www.w3.org/2000/svg">
+    <symbol id="key" viewBox="0 0 24 24"><path d="M14 14a6 6 0 1 0-4-4l-8 8v4h4v-3h3v-3h3z"/><circle cx="17" cy="7" r="1"/></symbol>
+    <symbol id="camera" viewBox="0 0 24 24"><path d="M3.5 6.5H7l2-3h6l2 3h3.5a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-17a2 2 0 0 1-2-2v-10a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4.1"/></symbol>
+    <symbol id="photo" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.6"/><path d="m21 15-5-5L5 21"/></symbol>
+    <symbol id="shield" viewBox="0 0 24 24"><path d="m12 2 9 4v5c0 5-4 9-9 11-5-2-9-6-9-11V6Z"/><path d="m8.5 12 2.5 2.5 5-5"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="rotate" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 3 8M3 5v6h6"/></symbol>
+    <symbol id="scan" viewBox="0 0 24 24"><path d="M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3m0 8v3q0 2-2 2h-3M8 21H5q-2 0-2-2v-3M2 12h20M7 8h10M7 16h10"/></symbol>
+  </svg>
+  <header>
+    <div class="bar flex items-center justify-between">
+      <div class="brand flex items-center"><img src="mark.svg" alt=""><span>Licence<b>Lens</b></span></div>
+      <button id="settings" class="outline-button"><svg><use href="#key"/></svg>API key<span hidden id="saved" aria-label="Saved"></span></button>
+    </div>
+  </header>
+  <main class="mx-auto">
+    <ol aria-label="Scan progress" class="steps flex items-center justify-between">
+      <li aria-current="step"><span>1</span>Front</li>
+      <li><span>2</span>Back</li>
+      <li><span>3</span>Review</li>
+    </ol>
+    <section class="panel text-center">
+      <h1 id="heading" tabindex="-1">Scan front of licence</h1>
+      <p class="subtitle" id="instructions">Position your Victorian driver licence inside the frame.</p>
+      <div id="alert" role="alert" hidden></div>
+      <div id="capture">
+        <div id="stage">
+          <div id="art">
+            <div class="guides"><i></i><i></i><i></i><i></i></div>
+            <img id="sample" src="licence.svg" alt="">
+            <div class="beam"></div>
+          </div>
+          <video muted autoplay playsinline hidden></video>
+          <canvas id="overlay" hidden></canvas>
+          <div id="status" role="status"><span class="spinner"></span>Loading scanner…</div>
+        </div>
+        <div id="idle" class="stack">
+          <button id="start" class="primary" disabled><svg><use href="#camera"/></svg>Start camera</button>
+          <button id="upload" class="outline-button" disabled><svg><use href="#photo"/></svg>Upload photo</button>
+          <input hidden type="file" id="file" accept="image/*">
+          <button id="reload" hidden>Reload scanner</button>
+        </div>
+        <div id="live" class="stack" hidden>
+          <button id="shutter" class="primary"><svg><use href="#camera"/></svg>Capture now</button>
+          <button id="stop">Stop camera</button>
+        </div>
+      </div>
+      <div hidden id="adjust">
+        <div id="editor"><canvas id="source"></canvas></div>
+        <div class="stack"><button id="crop" class="primary">Apply crop</button><button class="retake">Retake</button></div>
+      </div>
+      <div hidden id="preview">
+        <img id="corrected" alt="Corrected licence">
+        <div class="row"><button id="rotate"><svg><use href="#rotate"/></svg>Rotate 180°</button><button id="editCrop">Adjust corners</button></div>
+        <div class="stack"><button id="accept" class="primary"><span></span><svg><use href="#arrow"/></svg></button><button class="retake outline-button">Retake</button></div>
+      </div>
+      <div hidden id="review">
+        <div class="row" id="sides">
+          <div><img alt="Licence front"><button data-side="front">Retake front</button></div>
+          <div><img alt="Licence back"><button data-side="back">Retake back</button></div>
+        </div>
+        <div class="stack" id="send">
+          <p>Both photos will be sent to OpenAI using your API key. Only continue if you have permission to share this licence.</p>
+          <button id="extract" class="primary"><svg><use href="#scan"/></svg>Extract details</button>
+          <button id="cancel" hidden>Cancel request</button>
+        </div>
+        <form hidden id="results" autocomplete="off" novalidate>
+          <div id="fields"></div>
+          <button class="primary" type="submit">Copy JSON</button>
+          <p id="feedback" role="status"></p>
+        </form>
+      </div>
+      <button id="reset" hidden>Clear scan</button>
+    </section>
+    <p id="privacy" class="flex items-center justify-center"><svg><use href="#shield"/></svg><span>Photos stay on this device until you extract details.</span></p>
+  </main>
+  <dialog aria-labelledby="dialogTitle">
+    <form id="keyForm" autocomplete="off">
+      <h2 id="dialogTitle">OpenAI API key</h2>
+      <p>Use your own key on a trusted device. It’s saved in this tab’s session storage and accessible to scripts on this page. API usage may incur charges.</p>
+      <label>API key<input id="token" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
+      <p role="alert" id="storageError"></p>
+      <div class="stack"><button class="primary">Save key</button>
+      <div class="row"><button type="button" id="forget">Remove key</button><button id="close" type="button">Cancel</button></div></div>
+    </form>
+  </dialog>
+</body>
+</html>
