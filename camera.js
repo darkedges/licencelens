@@ -1,27 +1,4 @@
-import { detect, Stability, guide, RATIO } from './vision.js'
-
-export function loadOpenCV() {
-  return new Promise((resolve,reject) => {
-    const timer = setTimeout(() => reject(new Error('Scanner timed out.')), 45000)
-    const script = document.createElement('script')
-    script.async = true
-    script.src = './opencv.js'
-    script.onerror = reject
-    script.onload = () => {
-      const ready = cv => {
-        clearTimeout(timer)
-        // This OpenCV build is itself a thenable. Wrap it to avoid Promise recursion.
-        if (cv?.Mat) resolve({cv})
-        else reject(new Error('OpenCV unavailable.'))
-      }
-      if (window.cv?.then) window.cv.then(ready, reject)
-      else if (window.cv?.Mat) ready(window.cv)
-      else if (window.cv) window.cv.onRuntimeInitialized = () => ready(window.cv)
-      else reject(new Error('No WASM runtime.'))
-    }
-    document.head.append(script)
-  })
-}
+import { Stability, guide, RATIO } from './vision.js'
 
 export function scalePoints(points, src, dst) {
   return points.map(p => ({x:p.x * dst.width/src.width, y:p.y * dst.height/src.height}))
@@ -58,15 +35,16 @@ export function outline(canvas, points, color, progress = 0) {
   }
 }
 
-export function camera(cv,video,overlay,status,source,onFrame,onError) {
+export function camera(engine,video,overlay,status,source,onFrame,onError) {
   const small = document.createElement('canvas')
   small.width = overlay.width = 720
   small.height = overlay.height = Math.round(720/RATIO)
   const stability = new Stability()
-  let generation = 0, raf, stream, lastTime, lastVideoTime
+  let generation = 0, raf, stream, lastTime, lastVideoTime, capturing=false, averageMs=45
 
   function stop() {
     generation++
+    capturing=false
     cancelAnimationFrame(raf)
     stream?.getTracks().forEach(t => t.stop())
     stream = null
@@ -80,47 +58,71 @@ export function camera(cv,video,overlay,status,source,onFrame,onError) {
     onError(message)
   }
 
-  function capture() {
-    if (!stream || !video.videoWidth || video.readyState < 2) return
+
+  function detectSmall(){
+    return engine.detect(small)
+  }
+
+  async function capture(automatic=false) {
+    if(capturing||!stream||!video.videoWidth||video.readyState<2) return
+    const id=generation
+    capturing=true
+    cancelAnimationFrame(raf)
     try {
-      source.width = Math.round(Math.min(1920,video.videoWidth,video.videoHeight * RATIO))
-      source.height = Math.round(source.width/RATIO)
+      source.width=Math.round(Math.min(1920,video.videoWidth,video.videoHeight*RATIO))
+      source.height=Math.round(source.width/RATIO)
       sample(video,source)
-      // Re-detect on this exact still, never reuse stale corners from a previous frame.
       sample(source,small)
-      const card = detect(cv,small)
+      const d=await detectSmall()
+      if(id!==generation)return
+      if(automatic && (!d.quality.ready || stability.update(d,d.quality,performance.now(),small.width).progress<1)){
+        capturing=false
+        stability.reset()
+        raf=requestAnimationFrame(tick)
+        return
+      }
       stop()
-      onFrame(card ? scalePoints(card.points,small,source) : null)
+      onFrame(d.detected?scalePoints(d.corners,small,source):null)
     } catch {
-      fail('Could not process this frame. Try again or upload a photo.')
+      if(id===generation)fail('Could not process this frame. Try again or choose a photo.')
     }
   }
 
-  function tick(now) {
-    if (!stream) return
-    if (now - lastTime >= 90 && video.readyState >= 2 && video.currentTime !== lastVideoTime) {
-      lastTime = now
-      lastVideoTime = video.currentTime
-      try {
+  async function tick(now) {
+    if(!stream||capturing)return
+    const id=generation
+    if(now-lastTime>=Math.max(80,averageMs*1.2)&&video.readyState>=2&&video.currentTime!==lastVideoTime){
+      lastTime=now
+      lastVideoTime=video.currentTime
+      try{
         sample(video,small)
-        const card = detect(cv,small)
-        const progress = stability.update(card,now,small.width)
-        outline(overlay,card?.points || guide(small.width,small.height),progress > 0 ? '#36ed93' : '#ffbd44',progress)
-        status.textContent = !card ? 'Align all four corners' : card.area < .32 ? 'Move closer'
-          : !card.sharp ? 'Hold steady to focus' : 'Hold still · ' + Math.round(progress * 100) + '%'
-        if (progress >= 1) return capture()
+        const d=await detectSmall()
+        if(id!==generation||capturing)return
+        averageMs=averageMs*.8+.2*d.durationMs
+        const {progress}=stability.update(d,d.quality,now,small.width)
+        const pts=d.detected?scalePoints(d.corners,small,overlay):guide(overlay.width,overlay.height)
+        outline(overlay,pts,progress>0?'#36ed93':'#ffbd44',progress)
+        status.textContent=!d.detected?'Align all four corners':!d.quality.ready?
+          d.quality.reasons[0]||'Improve image quality':'Hold still · '+Math.round(progress*100)+'%'
+        if(progress>=1)return capture(true)
+        // Do not resize during a lock. Hysteresis prevents oscillating between resolutions.
+        if(!progress){
+          const next=averageMs>70?480:averageMs<30?720:small.width
+          if(next!==small.width){small.width=next;small.height=Math.round(next/RATIO)}
+        }
       } catch {
-        return fail('Scanner processing failed. Try reloading the page.')
+        if(id===generation) fail('Scanner processing failed. Reload the page.')
+        return
       }
     }
-    raf = requestAnimationFrame(tick)
+    raf=requestAnimationFrame(tick)
   }
 
   async function start() {
     stop()
     const id = generation
     if (!navigator.mediaDevices?.getUserMedia)
-      return fail('Camera unavailable. Open this page over HTTPS or localhost, or upload a photo.')
+      return fail('Camera unavailable. Open this page over HTTPS or localhost, or choose a photo.')
     try {
       const next = await navigator.mediaDevices.getUserMedia({
         video:{facingMode:'environment',width:{ideal:2560},height:{ideal:1440}}, audio:false
@@ -138,15 +140,15 @@ export function camera(cv,video,overlay,status,source,onFrame,onError) {
       raf = requestAnimationFrame(tick)
     } catch (e) {
       if (generation !== id) return
-      fail(e.name === 'NotAllowedError' ? 'Camera access denied. Allow camera access in site settings or upload a photo.'
-        : e.name === 'NotFoundError' ? 'No camera found. Upload a photo instead.'
-        : 'Camera unavailable. Close other camera apps, then retry or upload a photo.')
+      fail(e.name === 'NotAllowedError' ? 'Camera access denied. Allow camera access in site settings or choose a photo.'
+        : e.name === 'NotFoundError' ? 'No camera found. Choose a photo instead.'
+        : 'Camera unavailable. Close other camera apps, then retry or choose a photo.')
     }
   }
   return {start,stop,capture}
 }
 
-export async function loadImage(file,cv,source) {
+export async function loadImage(file,engine,source) {
   const url = URL.createObjectURL(file)
   try {
     const image = new Image()
@@ -161,7 +163,7 @@ export async function loadImage(file,cv,source) {
     small.width = Math.round(source.width*ratio)
     small.height = Math.round(source.height*ratio)
     small.getContext('2d').drawImage(source,0,0,small.width,small.height)
-    const card = detect(cv, small)
-    return card ? scalePoints(card.points,small,source) : null
+    const card = await engine.detect(small)
+    return card.detected ? scalePoints(card.corners,small,source) : null
   } finally { URL.revokeObjectURL(url) }
 }

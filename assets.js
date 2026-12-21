@@ -1,0 +1,27 @@
+self.assetVersion="7727965269aa5832"
+self.assets=[
+  "app.js",
+  "back.svg",
+  "camera.js",
+  "detector.js",
+  "eng.traineddata.gz",
+  "engine.js",
+  "focus.js",
+  "focus.wasm",
+  "index.html",
+  "licence.svg",
+  "mark.svg",
+  "normalise.js",
+  "ocr.js",
+  "opencv.js",
+  "parsers.js",
+  "scan-worker.js",
+  "style.css",
+  "tesseract-core-lstm.js",
+  "tesseract-core-lstm.wasm",
+  "tesseract-core-simd-lstm.js",
+  "tesseract-core-simd-lstm.wasm",
+  "tesseract.min.js",
+  "vision.js",
+  "worker.min.js"
+]

@@ -23,9 +23,6 @@ header {background:white;border-bottom:1px solid #e2e9f2}
 .brand b {color:var(--blue);font-weight:inherit}
 .brand img {width:37px}
 .outline-button {border:1px solid #d3dcea;color:#263751;box-shadow:0 1px 2px #20325408}
-#settings {font-size:14px;padding:0 15px;min-height:39px;gap:8px;border-radius:10px}
-#settings svg {width:17px}
-#saved {background:#09996c;width:8px;height:8px;border-radius:50%}
 main {width:min(100% - 32px,588px);padding:clamp(24px,4.5vh,56px) 0 max(env(safe-area-inset-bottom),24px)}
 .steps {padding:0;width:85%;margin:0 auto 25px;list-style:none}
 .steps li {display:flex;align-items:center;gap:9px;color:#6b7b93;font-size:15px;font-weight:600}
@@ -35,7 +32,7 @@ main {width:min(100% - 32px,588px);padding:clamp(24px,4.5vh,56px) 0 max(env(safe
 .steps [aria-current],.steps .done {color:var(--blue)}
 .steps [aria-current] span,.steps .done span {background:var(--blue);color:white}
 .steps .done+li:before {background:#92b3fa}
-.panel,dialog {border-radius:24px;background:white;border:1px solid #e2e9f3;box-shadow:0 10px 36px #263e730a,0 2px 6px #263e7306;padding:32px}
+.panel {border-radius:24px;background:white;border:1px solid #e2e9f3;box-shadow:0 10px 36px #263e730a,0 2px 6px #263e7306;padding:32px}
 h1,h2 {font-size:clamp(24px,5.9vw,30px);font-weight:700;letter-spacing:-1px;line-height:1.2;outline:0}
 p {color:var(--muted);font-size:15px}
 .subtitle {margin:9px 0 24px;font-size:16px}
@@ -75,16 +72,20 @@ label {display:block;text-align:left;font-size:14px;font-weight:600}
 label.wide {grid-column:1/-1}
 input,textarea {margin-top:6px;display:block;width:100%;border:1px solid #cdd6e4;border-radius:10px;font-size:16px;color:var(--ink);padding:10px;font-weight:400;resize:vertical}
 [aria-invalid=true] {border-color:#bf3d22}
-small,#storageError {color:#a43320;font-size:13px;font-weight:400}
-#feedback {margin-top:10px}
-dialog {margin:auto;color:inherit;width:min(420px,92%);padding:26px}
-dialog::backdrop {background:#08183490;backdrop-filter:blur(3px)}
-dialog p {margin:14px 0}
+small {color:#a43320;font-size:13px;font-weight:400}
+#json {white-space:pre-wrap;text-align:left;overflow-wrap:anywhere;font-size:13px}
+.local {font-size:13px;font-weight:600;color:#197351}
+label small {display:block;color:var(--muted)}
+#privacy span {text-align:center}
+body {min-height:100vh}
+button {font-family:inherit}
+ol,ul {padding:0}
+h1,h2 {margin:0}
+img {max-width:100%}
 @media(max-width:580px) {
   .bar {height:64px;padding:0 18px}
   .brand {font-size:20px;gap:7px}
   .brand img {width:32px}
-  #settings {min-height:37px;padding:0 11px;font-size:13px}
   .steps {width:95%;margin-bottom:21px}
   .steps li {gap:6px;font-size:14px}
   .steps li+li:before {margin:0 4px 0 10px}

@@ -1,17 +1,21 @@
-import { camera, loadImage, loadOpenCV, outline, scalePoints } from './camera.js'
-import { guide, warp, validQuad } from './vision.js'
-import { parsers } from './parsers.js'
-import { extract } from './api.js'
+import {camera,loadImage,outline,scalePoints} from './camera.js'
+import {createEngine} from './engine.js'
+import {guide,validQuad} from './vision.js'
+import {labels} from './parsers.js'
+import {recognise} from './ocr.js'
 
 const $ = selector => document.querySelector(selector)
 const all = selector => [...document.querySelectorAll(selector)]
-const parser = parsers.get('AU_VIC')
 const source = $('#source'), output = document.createElement('canvas')
-const settings = $('dialog'), token = $('#token')
-const keyName = 'licencelens.apiKey'
 const images = {}
-let cv, scanner, side = 'front', points, mode, request, flipped = false
+let engine, version=0, scanner, side = 'front', points, mode, request, flipped = false
 const status = $('#status')
+if('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./offline.js',{updateViaCache:'none'})
+    .then(()=>navigator.serviceWorker.ready)
+    .then(()=>{ $('.local').textContent='Offline ready' })
+    .catch(()=>{ $('.local').textContent='On-device scanning' })
+}
 
 function alertUser(text = '') {
   $('#alert').textContent = text
@@ -38,6 +42,8 @@ function show(view, title, instructions) {
 }
 
 function clearFrame() {
+  version++
+  engine?.release()
   $('#corrected').removeAttribute('src')
   source.width = output.width = 0
   points = null
@@ -50,7 +56,7 @@ function idle() {
   $('#art').hidden = $('#idle').hidden = false
   $('#live').hidden = $('video').hidden = $('#overlay').hidden = status.hidden = true
   show('capture','Scan ' + side + ' of licence',side === 'front'
-    ? 'Position your ' + parser.title + ' inside the frame.'
+    ? 'Position your Australian driver licence inside the frame.'
     : 'Flip your licence and position the back inside the frame.')
 }
 
@@ -78,7 +84,9 @@ $('#file').onchange = async event => {
   status.textContent = 'Processing photo…'
   $('#upload').disabled = $('#start').disabled = $('#reset').disabled = true
   try {
-    gotFrame(await loadImage(file,cv,source))
+    const id=version
+    const detected=await loadImage(file,engine,source)
+    if(id===version) gotFrame(detected)
   } catch {
     idle()
     alertUser('Cannot process that image. Try a clear JPEG or PNG.')
@@ -142,21 +150,29 @@ function adjust() {
   editor.style.marginInline = 'auto'
   drawHandles()
 }
-function preview() {
+async function preview() {
+  const id=++version
+  const controls=all("#preview button,#adjust button")
+  controls.forEach(b=>b.disabled=true)
   try {
-    warp(cv,source,points,output)
+    const image=await engine.warp(source,points)
+    if(id!==version)return
+    output.width=image.width
+    output.height=image.height
+    output.getContext('2d').putImageData(new ImageData(image.data,image.width,image.height),0,0)
     if (flipped) {
       const ctx = output.getContext('2d')
       ctx.setTransform(-1,0,0,-1,output.width,output.height)
       ctx.drawImage(output,0,0)
     }
-    $('#corrected').src = output.toDataURL('image/jpeg',.95)
+    $('#corrected').src = output.toDataURL('image/png')
     $('#accept span').textContent = side === 'front' && !images.back ? 'Continue to back' : 'Review photos'
     show('preview','Check the ' + side,'Make sure all four edges are visible and the text is clear.')
   } catch {
+    if(id!==version)return
     adjust()
     alertUser('Unable to crop the licence. Adjust the corners or retake the photo.')
-  }
+  } finally {controls.forEach(b=>b.disabled=false)}
 }
 $('#editCrop').onclick = adjust
 $('#crop').onclick = preview
@@ -175,123 +191,91 @@ function review() {
   show('review','Review both sides','Check that the licence details are readable on both photos.')
 }
 all('[data-side]').forEach(btn => btn.onclick = () => {
-  $('#fields').replaceChildren()
+  clearResults()
   side = btn.dataset.side
   delete images[side]
   btn.previousElementSibling.removeAttribute('src')
   idle()
 })
 
-function readKey() {
-  try { return sessionStorage.getItem(keyName) || '' }
-  catch { return '' }
-}
-function keyStatus() {
-  $('#saved').hidden = $('#forget').disabled = !readKey()
-  $('#extract').innerHTML = '<svg><use href="#scan"/></svg>' + (readKey() ? 'Extract details' : 'Add API key to extract')
-}
-function openKey() {
-  token.value = ''
-  $('#storageError').textContent = ''
-  settings.showModal()
-}
-function storeKey(value) {
-  try {
-    if (value) sessionStorage.setItem(keyName,value)
-    else sessionStorage.removeItem(keyName)
-    keyStatus()
-    settings.close()
-  } catch {
-    $('#storageError').textContent = 'Session storage unavailable. Allow site storage to save your key.'
-  }
-}
-$('#settings').onclick = openKey
-$('#keyForm').onsubmit = e => {
-  e.preventDefault()
-  if (token.value.trim()) storeKey(token.value.trim())
-  else $('#storageError').textContent = 'Enter an API key.'
-}
-settings.onclose = () => { token.value = '' }
-$('#close').onclick = () => settings.close()
-$('#forget').onclick = () => storeKey('')
 
 function busy(value) {
-  for (const el of all('[data-side], #settings, #extract')) el.disabled = value
-  $('#cancel').hidden = !value
-  if (value) $('#extract').innerHTML = '<span class="spinner"></span>Extracting details…'
-  else keyStatus()
+  for(const el of all('[data-side], #extract')) el.disabled=value
+  $('#cancel').hidden=!value
+  if(!value) $('#extract').textContent='Extract details'
 }
-function cancel() {
+function cancel(){
   request?.abort()
-  request = null
+  request=null
   busy(false)
 }
-$('#cancel').onclick = cancel
-$('#extract').onclick = async () => {
-  if (!readKey()) return openKey()
+$('#cancel').onclick=cancel
+$('#extract').onclick=async ()=>{
   alertUser()
   busy(true)
-  const controller = new AbortController()
-  request = controller
-  const timeout = setTimeout(() => controller.abort(),120000)
-  try {
-    const values = await extract(parser,images,readKey(),controller.signal)
-    if (controller === request) results(values)
-  } catch (error) {
-    if (controller === request) alertUser(controller.signal.aborted ? 'Request timed out. Please retry.' : error.message)
-  } finally {
-    clearTimeout(timeout)
-    if (controller === request) { request = null; busy(false) }
+  const controller=new AbortController()
+  request=controller
+  const timer=setTimeout(()=>controller.abort(),120000)
+  try{
+    const fields=await recognise(images,engine,controller.signal,text=>$('#extract').textContent=text)
+    if(controller===request) results(fields)
+  }catch{
+    if(controller===request)alertUser(controller.signal.aborted?'Recognition timed out. Please retry.':'Local OCR could not run. Check that all scanner files are available.')
+  }finally{
+    clearTimeout(timer)
+    if(controller===request){request=null;busy(false)}
   }
 }
-
-const form = $('#results')
-function results(values) {
+const form=$('#results')
+function clearResults(){
   $('#fields').replaceChildren()
-  for (const [key,name] of Object.entries(parser.fields)) {
-    const label = document.createElement('label')
-    label.textContent = name
-    const multi = ['address','confidence_notes'].includes(key)
-    if (multi || key === 'conditions') label.className = 'wide'
-    const input = document.createElement(multi ? 'textarea' : 'input')
-    input.name = key
-    input.spellcheck = false
-    input.value = Array.isArray(values[key]) ? values[key].join(', ') : values[key]
-    if (key === 'licence_number') input.inputMode = 'numeric'
-    if (key === 'date_of_birth' || key === 'expiry_date') input.placeholder = 'DD/MM/YYYY'
-    label.append(input,document.createElement('small'))
+  $('#json').replaceChildren()
+  $('#json').hidden=true
+  form.onsubmit=null
+}
+function results(fields){
+  clearResults()
+  for(const [key,name] of Object.entries(labels)){
+    const label=document.createElement('label')
+    label.textContent=name
+    if(key==='address'||key==='name') label.className='wide'
+    const input=document.createElement(key==='address'?'textarea':'input')
+    const note=document.createElement('small')
+    const field=fields[key]
+    input.name=key
+    input.autocomplete='off'
+    input.spellcheck=false
+    input.value=field.value??''
+    input.placeholder='Unknown'
+    function update(){
+      const value=input.value.trim()||null
+      const edited=value!==field.value
+      note.textContent=edited?'Edited':value?Math.round(field.confidence*100)+'% OCR · '+field.source:'Check the original'
+      input.setAttribute('aria-invalid',String(!value))
+      $('#json').hidden=true
+      $('#json').replaceChildren()
+    }
+    input.oninput=update
+    update()
+    label.append(input,note)
     $('#fields').append(label)
   }
-  $('#feedback').textContent = ''
-  $('#send').hidden = true
-  form.hidden = false
-  show('review','Review details','Compare each field with the photos and correct any errors.')
-  validate()
-}
-function validate() {
-  const values = parser.normalize(Object.fromEntries(new FormData(form)))
-  const errors = parser.validate(values)
-  for (const key of Object.keys(parser.fields)) {
-    const field = form.elements.namedItem(key)
-    field.setAttribute('aria-invalid',String(Boolean(errors[key])))
-    field.nextElementSibling.textContent = errors[key] || ''
+  form.onsubmit=e=>{
+    e.preventDefault()
+    const values=Object.fromEntries(new FormData(form))
+    const report={}
+    for(const [key,item] of Object.entries(fields)){
+      const value=values[key].trim()||null
+      report[key]=value===item.value?item:{value,source:'manual',confidence:null}
+    }
+    $('#json').textContent=JSON.stringify(report,null,2)
+    $('#json').hidden=false
   }
-  return Object.keys(errors).length ? null : values
-}
-form.oninput = () => { $('#feedback').textContent = ''; validate() }
-form.onsubmit = async event => {
-  event.preventDefault()
-  const values = validate()
-  if (!values) {
-    $('#feedback').textContent = 'Check the highlighted fields.'
-    return $('[aria-invalid=true]').focus()
-  }
-  try {
-    await navigator.clipboard.writeText(JSON.stringify(values,null,2))
-    $('#feedback').textContent = 'JSON copied to clipboard.'
-  } catch {
-    $('#feedback').textContent = 'Clipboard unavailable. Allow clipboard access over HTTPS and retry.'
-  }
+  $('#send').hidden=true
+  form.hidden=false
+  show('review','Review details','Check every field. Scores are OCR estimates. Unknown fields are left blank.')
+  if(!fields.document_type.value||!fields.jurisdiction.value)
+    alertUser('Could not identify an Australian driver licence. Check orientation, focus and glare.')
 }
 
 function reset() {
@@ -300,7 +284,7 @@ function reset() {
   delete images.front
   delete images.back
   all('#sides img').forEach(img => img.removeAttribute('src'))
-  $('#fields').replaceChildren()
+  clearResults()
   side = 'front'
   idle()
 }
@@ -310,10 +294,9 @@ document.addEventListener('visibilitychange',() => {
 })
 window.addEventListener('pagehide',reset)
 
-keyStatus()
-loadOpenCV().then(runtime => {
-  cv = runtime.cv
-  scanner = camera(cv,$('video'),$('#overlay'),status,source,gotFrame,message => { idle(); alertUser(message) })
+createEngine().then(runtime => {
+  engine = runtime
+  scanner = camera(engine,$('video'),$('#overlay'),status,source,gotFrame,message => { idle(); alertUser(message) })
   status.hidden = true
   $('#start').disabled = $('#upload').disabled = false
 }).catch(() => {

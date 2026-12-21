@@ -4,16 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval' https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.5/dist/index.global.js; connect-src 'self' data: https://api.openai.com; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
-  <title>LicenceLens · Victorian licence scanner</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' data:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <title>LicenceLens · Australian licence scanner</title>
   <link rel="icon" href="mark.svg">
   <link rel="stylesheet" href="style.css">
-  <script async src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.5/dist/index.global.js" crossorigin="anonymous" integrity="sha384-t+qLIxS5zM/KF99/doWY+dxTsavdvgayaZt8A9ntLsUjEkiXzYl5M3Ij8zVFPL9j"></script>
+  <script defer src="tesseract.min.js"></script>
   <script type="module" src="app.js"></script>
 </head>
 <body>
   <svg hidden xmlns="http://www.w3.org/2000/svg">
-    <symbol id="key" viewBox="0 0 24 24"><path d="M14 14a6 6 0 1 0-4-4l-8 8v4h4v-3h3v-3h3z"/><circle cx="17" cy="7" r="1"/></symbol>
     <symbol id="camera" viewBox="0 0 24 24"><path d="M3.5 6.5H7l2-3h6l2 3h3.5a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-17a2 2 0 0 1-2-2v-10a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4.1"/></symbol>
     <symbol id="photo" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.6"/><path d="m21 15-5-5L5 21"/></symbol>
     <symbol id="shield" viewBox="0 0 24 24"><path d="m12 2 9 4v5c0 5-4 9-9 11-5-2-9-6-9-11V6Z"/><path d="m8.5 12 2.5 2.5 5-5"/></symbol>
@@ -25,7 +24,7 @@
   <header>
     <div class="bar flex items-center justify-between">
       <div class="brand flex items-center"><img src="mark.svg" alt=""><span>Licence<b>Lens</b></span></div>
-      <button id="settings" class="outline-button"><svg><use href="#key"/></svg>API key<span hidden id="saved" aria-label="Saved"></span></button>
+      <span class="local">On-device scanning</span>
     </div>
   </header>
   <main class="mx-auto">
@@ -36,7 +35,7 @@
     </ol>
     <section class="panel text-center">
       <h1 id="heading" tabindex="-1">Scan front of licence</h1>
-      <p class="subtitle" id="instructions">Position your Victorian driver licence inside the frame.</p>
+      <p class="subtitle" id="instructions">Position your Australian driver licence inside the frame.</p>
       <div id="alert" role="alert" hidden></div>
       <div id="capture">
         <div id="stage">
@@ -51,7 +50,7 @@
         </div>
         <div id="idle" class="stack">
           <button id="start" class="primary" disabled><svg><use href="#camera"/></svg>Start camera</button>
-          <button id="upload" class="outline-button" disabled><svg><use href="#photo"/></svg>Upload photo</button>
+          <button id="upload" class="outline-button" disabled><svg><use href="#photo"/></svg>Choose photo</button>
           <input hidden type="file" id="file" accept="image/*">
           <button id="reload" hidden>Reload scanner</button>
         </div>
@@ -75,29 +74,20 @@
           <div><img alt="Licence back"><button data-side="back">Retake back</button></div>
         </div>
         <div class="stack" id="send">
-          <p>Both photos will be sent to OpenAI using your API key. Only continue if you have permission to share this licence.</p>
+          <p>Text recognition runs on this device. Verify the results against the card. This does not check authenticity.</p>
           <button id="extract" class="primary"><svg><use href="#scan"/></svg>Extract details</button>
-          <button id="cancel" hidden>Cancel request</button>
+          <button id="cancel" hidden>Cancel recognition</button>
         </div>
         <form hidden id="results" autocomplete="off" novalidate>
           <div id="fields"></div>
-          <button class="primary" type="submit">Copy JSON</button>
-          <p id="feedback" role="status"></p>
+          <button class="primary" type="submit">Show JSON</button>
+          <pre id="json" hidden></pre>
         </form>
       </div>
       <button id="reset" hidden>Clear scan</button>
     </section>
-    <p id="privacy" class="flex items-center justify-center"><svg><use href="#shield"/></svg><span>Photos stay on this device until you extract details.</span></p>
+    <p id="privacy" class="flex items-center justify-center"><svg><use href="#shield"/></svg><span>Photos and text stay on your device.</span></p>
   </main>
-  <dialog aria-labelledby="dialogTitle">
-    <form id="keyForm" autocomplete="off">
-      <h2 id="dialogTitle">OpenAI API key</h2>
-      <p>Use your own key on a trusted device. It’s saved in this tab’s session storage and accessible to scripts on this page. API usage may incur charges.</p>
-      <label>API key<input id="token" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
-      <p role="alert" id="storageError"></p>
-      <div class="stack"><button class="primary">Save key</button>
-      <div class="row"><button type="button" id="forget">Remove key</button><button id="close" type="button">Cancel</button></div></div>
-    </form>
-  </dialog>
+
 </body>
 </html>
