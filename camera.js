@@ -1,4 +1,5 @@
 import { Stability, guide, RATIO } from './vision.js'
+import {recognise} from './ocr.js'
 
 export function scalePoints(points, src, dst) {
   return points.map(p => ({x:p.x * dst.width/src.width, y:p.y * dst.height/src.height}))
@@ -40,10 +41,14 @@ export function camera(engine,video,overlay,status,source,onFrame,onError) {
   small.width = overlay.width = 720
   small.height = overlay.height = Math.round(720/RATIO)
   const stability = new Stability()
+  let side='front',headingCheck,unconfirmed=false
   let generation = 0, raf, stream, lastTime, lastVideoTime, capturing=false, averageMs=45
 
   function stop() {
     generation++
+    headingCheck?.abort()
+    headingCheck=null
+    unconfirmed=false
     capturing=false
     cancelAnimationFrame(raf)
     stream?.getTracks().forEach(t => t.stop())
@@ -60,7 +65,7 @@ export function camera(engine,video,overlay,status,source,onFrame,onError) {
 
 
   function detectSmall(){
-    return engine.detect(small)
+    return engine.detect(small,side)
   }
 
   async function capture(automatic=false) {
@@ -81,8 +86,35 @@ export function camera(engine,video,overlay,status,source,onFrame,onError) {
         raf=requestAnimationFrame(tick)
         return
       }
+      const points=d.detected?scalePoints(d.corners,small,source):null
+      let prepared
+      if(automatic&&side==='front'){
+        status.textContent='Checking licence heading…'
+        prepared=await engine.warp(source,points)
+        if(id!==generation)return
+        const controller=new AbortController()
+        headingCheck=controller
+        const timer=setTimeout(()=>controller.abort(),15000)
+        try {
+          const fields=await recognise({front:prepared},engine,controller.signal,()=>{})
+          unconfirmed=!fields.document_type.value
+        } catch {
+          if(id===generation)unconfirmed=true
+        } finally {clearTimeout(timer)}
+        if(id!==generation)return
+        headingCheck=null
+        if(unconfirmed){
+          // Avoid an endless OCR loop on a stationary non-licence. A fresh
+          // candidate or a deliberate manual capture starts a new attempt.
+          source.width=0
+          capturing=false
+          stability.reset()
+          raf=requestAnimationFrame(tick)
+          return
+        }
+      }
       stop()
-      onFrame(d.detected?scalePoints(d.corners,small,source):null)
+      onFrame(points,prepared)
     } catch {
       if(id===generation)fail('Could not process this frame. Try again or choose a photo.')
     }
@@ -98,11 +130,14 @@ export function camera(engine,video,overlay,status,source,onFrame,onError) {
         sample(video,small)
         const d=await detectSmall()
         if(id!==generation||capturing)return
+        if(!d.detected)unconfirmed=false
         averageMs=averageMs*.8+.2*d.durationMs
-        const {progress}=stability.update(d,d.quality,now,small.width)
+        const progress=unconfirmed?0:stability.update(d,d.quality,now,small.width).progress
         const pts=d.detected?scalePoints(d.corners,small,overlay):guide(overlay.width,overlay.height)
         outline(overlay,pts,progress>0?'#36ed93':'#ffbd44',progress)
-        status.textContent=!d.detected?'Align all four corners':!d.quality.ready?
+        status.textContent=unconfirmed?'Heading unclear · retry or capture manually':
+          d.reasons.includes('non-licence-layout')?'Check the licence or capture manually':
+          !d.detected?'Align all four corners':!d.quality.ready?
           d.quality.reasons[0]||'Improve image quality':'Hold still · '+Math.round(progress*100)+'%'
         if(progress>=1)return capture(true)
         // Do not resize during a lock. Hysteresis prevents oscillating between resolutions.
@@ -118,8 +153,9 @@ export function camera(engine,video,overlay,status,source,onFrame,onError) {
     raf=requestAnimationFrame(tick)
   }
 
-  async function start() {
+  async function start(nextSide='front') {
     stop()
+    side=nextSide
     const id = generation
     if (!navigator.mediaDevices?.getUserMedia)
       return fail('Camera unavailable. Open this page over HTTPS or localhost, or choose a photo.')
@@ -148,7 +184,7 @@ export function camera(engine,video,overlay,status,source,onFrame,onError) {
   return {start,stop,capture}
 }
 
-export async function loadImage(file,engine,source) {
+export async function loadImage(file,engine,source,side='front') {
   const url = URL.createObjectURL(file)
   try {
     const image = new Image()
@@ -163,7 +199,7 @@ export async function loadImage(file,engine,source) {
     small.width = Math.round(source.width*ratio)
     small.height = Math.round(source.height*ratio)
     small.getContext('2d').drawImage(source,0,0,small.width,small.height)
-    const card = await engine.detect(small)
+    const card = await engine.detect(small,side)
     return card.detected ? scalePoints(card.corners,small,source) : null
   } finally { URL.revokeObjectURL(url) }
 }

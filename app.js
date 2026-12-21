@@ -66,7 +66,7 @@ function start() {
   $('#live').hidden = $('video').hidden = $('#overlay').hidden = status.hidden = false
   status.textContent = 'Opening camera…'
   $('#instructions').textContent = 'Keep the card flat and still for 1.5 seconds. Avoid glare.'
-  scanner.start()
+  scanner.start(side)
   $('#stage').scrollIntoView({block:'nearest'})
 }
 
@@ -85,7 +85,7 @@ $('#file').onchange = async event => {
   $('#upload').disabled = $('#start').disabled = $('#reset').disabled = true
   try {
     const id=version
-    const detected=await loadImage(file,engine,source)
+    const detected=await loadImage(file,engine,source,side)
     if(id===version) gotFrame(detected)
   } catch {
     idle()
@@ -96,9 +96,9 @@ $('#file').onchange = async event => {
   }
 }
 
-function gotFrame(corners) {
+function gotFrame(corners,prepared) {
   points = corners || guide(source.width,source.height)
-  if (corners) preview()
+  if (corners) preview(prepared)
   else adjust()
 }
 
@@ -150,12 +150,12 @@ function adjust() {
   editor.style.marginInline = 'auto'
   drawHandles()
 }
-async function preview() {
+async function preview(prepared) {
   const id=++version
   const controls=all("#preview button,#adjust button")
   controls.forEach(b=>b.disabled=true)
   try {
-    const image=await engine.warp(source,points)
+    const image=prepared??await engine.warp(source,points)
     if(id!==version)return
     output.width=image.width
     output.height=image.height
@@ -175,7 +175,7 @@ async function preview() {
   } finally {controls.forEach(b=>b.disabled=false)}
 }
 $('#editCrop').onclick = adjust
-$('#crop').onclick = preview
+$('#crop').onclick = () => preview()
 $('#rotate').onclick = () => { flipped = !flipped; preview() }
 all('.retake').forEach(btn => btn.onclick = idle)
 $('#accept').onclick = () => {
@@ -296,6 +296,7 @@ window.addEventListener('pagehide',reset)
 
 createEngine().then(runtime => {
   engine = runtime
+  if(!engine.verifier)alertUser('The local licence model is unavailable. Use Capture now and check the crop manually.')
   scanner = camera(engine,$('video'),$('#overlay'),status,source,gotFrame,message => { idle(); alertUser(message) })
   status.hidden = true
   $('#start').disabled = $('#upload').disabled = false

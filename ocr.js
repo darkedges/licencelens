@@ -23,16 +23,20 @@ export async function recognise(images,engine,signal,report) {
     if(signal.aborted){await terminate();return}
     await worker.setParameters({tessedit_pageseg_mode:'6',user_defined_dpi:'300'})
     const lines=[]
-    for(const side of ['front','back']){
+    for(const side of images.back?['front','back']:['front']){
       signal.throwIfAborted()
       report('Reading '+side+' on device…')
-      const img=new Image()
-      img.src=images[side]
-      await img.decode()
-      canvas.width=img.naturalWidth
-      canvas.height=img.naturalHeight
+      let img=images[side]
+      if(typeof img==='string'){
+        img=new Image()
+        img.src=images[side]
+        await img.decode()
+      }
+      canvas.width=img.width
+      canvas.height=img.height
       const ctx=canvas.getContext('2d',{willReadFrequently:true})
-      ctx.drawImage(img,0,0)
+      if(img instanceof Image)ctx.drawImage(img,0,0)
+      else ctx.putImageData(new ImageData(img.data,img.width,img.height),0,0)
       const frame=await engine.normalise(canvas)
       signal.throwIfAborted()
       ctx.putImageData(new ImageData(frame.data,frame.width,frame.height),0,0)

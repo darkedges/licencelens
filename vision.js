@@ -12,7 +12,7 @@ export function guide(width, height) {
 
 
 // Explicitly scoped transform allocations. The returned bytes never alias the WASM heap.
-function project(cv,src,points,dst,w,h) {
+export function project(cv,src,points,dst,w,h) {
   if(!validQuad(points)) throw new Error('Invalid corner order')
   const handles=[]
   const own=m=>{handles.push(m);return m}

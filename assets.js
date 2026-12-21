@@ -1,4 +1,4 @@
-self.assetVersion="7727965269aa5832"
+self.assetVersion="f082cba3b24cac5b"
 self.assets=[
   "app.js",
   "back.svg",
@@ -9,11 +9,15 @@ self.assets=[
   "focus.js",
   "focus.wasm",
   "index.html",
+  "licence.onnx",
   "licence.svg",
   "mark.svg",
   "normalise.js",
   "ocr.js",
   "opencv.js",
+  "ort-wasm-simd-threaded.mjs",
+  "ort.wasm.gz",
+  "ort.wasm.min.mjs",
   "parsers.js",
   "scan-worker.js",
   "style.css",
@@ -22,6 +26,7 @@ self.assets=[
   "tesseract-core-simd-lstm.js",
   "tesseract-core-simd-lstm.wasm",
   "tesseract.min.js",
+  "verifier.js",
   "vision.js",
   "worker.min.js"
 ]

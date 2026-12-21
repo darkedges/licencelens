@@ -41,25 +41,30 @@ function intersect(a,b) {
 }
 
 // Sample image gradients along the normal, fit total least squares and discard outliers.
-function fitEdge(p,end,data,w,h,color) {
+function fitEdge(p,end,data,w,h,color,weak=false) {
   const len=distance(p,end), ux=(end.x-p.x)/len, uy=(end.y-p.y)/len
-  const radius=Math.max(3,Math.min(10,Math.round(len*.02)))
+  const radius=weak?5:Math.max(3,Math.min(10,Math.round(len*.02)))
   const n=Math.max(20,Math.min(100,Math.floor(len/4)))
   const samples=[]
   for(let j=0;j<n;j++) {
     const t=(.04+.92*(j+.5)/n)*len
     const x=p.x+t*ux,y=p.y+t*uy
-    let best=11,offset=0
+    const threshold=weak?7:11
+    let best=threshold,offset=0
     for(let k=-radius;k<=radius;k++) {
       const xx=x-uy*k, yy=y+ux*k
       if(xx<3||yy<3||xx>=w-3||yy>=h-3) continue
       const a=Math.round(yy+ux*2)*w+Math.round(xx-uy*2)
       const b=Math.round(yy-ux*2)*w+Math.round(xx+uy*2)
-      const gradient=(color ? Math.max(...[0,1,2].map(i=>Math.abs(color[4*a+i]-color[4*b+i])))
-        : Math.abs(data[a]-data[b]))/(1+.065*Math.abs(k))
+      let gradient=Math.abs(data[a]-data[b])
+      if(color){
+        const r=color[4*a]-color[4*b],g=color[4*a+1]-color[4*b+1],blue=color[4*a+2]-color[4*b+2]
+        gradient=weak?Math.sqrt(r*r+g*g+blue*blue):Math.max(Math.abs(r),Math.abs(g),Math.abs(blue))
+      }
+      gradient/=1+(weak?.3:.065)*Math.abs(k)
       if(gradient>best) {best=gradient;offset=k}
     }
-    if(best>11) samples.push({x:x-uy*offset,y:y+ux*offset})
+    if(best>threshold) samples.push({x:x-uy*offset,y:y+ux*offset})
   }
   let line={p,u:{x:ux,y:uy}}, inliers=samples
   for(let iter=0;iter<2 && inliers.length>=8;iter++) {
@@ -84,6 +89,10 @@ function houghCandidates(cv,edges,lines,accept) {
     const l=Math.hypot(v.x,v.y)
     segments.push({p,u:{x:v.x/l,y:v.y/l},l})
   }
+  joinSegments(segments,min,accept)
+}
+
+function joinSegments(segments,min,accept) {
   const top=segments.sort((a,b)=>b.l-a.l).slice(0,18)
   const pairs=[]
   for(const [i,a] of top.entries()) for(const b of top.slice(i+1)){
@@ -116,23 +125,28 @@ export class Detector {
     src.data.set(data)
     cv.cvtColor(src,gray,cv.COLOR_RGBA2GRAY)
     cv.GaussianBlur(gray,smooth,new cv.Size(5,5),0)
+    const enhanced=method==='enhanced',cascade=enhanced||method==='hybrid'
     const reasons=new Set(), candidates=[]
     const inside=p=>p.x>=2&&p.y>=2&&p.x<w-2&&p.y<h-2
     let best=null
-    function accept(q) {
+    function accept(q,segment=false) {
       const coverage=area(q)/(w*h)
       if(coverage<.065 || coverage>.97) { reasons.add('size');return }
       if(!q.every(inside)) {reasons.add('clipped');return}
       const shape=cardGeometry(q)
       if(!shape) {reasons.add('shape');return}
-      candidates.push({...shape,coverage})
+      if(segment&&candidates.some(c=>c.points.every((p,i)=>distance(p,shape.points[i])<4)))return
+      candidates.push({...shape,coverage,segment})
     }
     const pass = mode => {
+      const recover=enhanced&&mode==='color'
+      const segments=[]
       if(mode==='color'){
         const rgb=this.mat('rgb')
         cv.cvtColor(src,rgb,cv.COLOR_RGBA2RGB)
         cv.GaussianBlur(rgb,rgb,new cv.Size(5,5),0)
-        cv.Canny(rgb,edges,18,42)
+        if(recover)cv.Canny(rgb,edges,8,18)
+        else cv.Canny(rgb,edges,18,42)
       } else if(mode==='adaptive') cv.adaptiveThreshold(smooth,edges,255,cv.ADAPTIVE_THRESH_GAUSSIAN_C,cv.THRESH_BINARY_INV,31,5)
       else if(mode==='sobel') {
         const dx=this.mat('dx'),dy=this.mat('dy')
@@ -154,9 +168,23 @@ export class Detector {
           for(let i=0;i<contours.size();i++){
             const c=contours.get(i)
             try{
-              if(Math.abs(cv.contourArea(c))<w*h*.05) continue
-              if(method==='hybrid') cv.convexHull(c,hull)
-              const contour=method==='hybrid'?hull:c
+              // Gaps can collapse the signed area of an otherwise long border.
+              // A hull is only a proposal: all four fitted sides still need pixel support.
+              if(Math.abs(cv.contourArea(c))<w*h*.05 &&
+                  !(recover&&cv.arcLength(c,false)>Math.min(w,h)*.4)) continue
+              if(recover) {
+                // Split the original outline before a hull can absorb background clutter.
+                cv.approxPolyDP(c,poly,Math.max(2,Math.min(w,h)*.006),true)
+                const xy=poly.data32S
+                for(let j=0;j<xy.length;j+=2){
+                  const k=(j+2)%xy.length
+                  const p={x:xy[j],y:xy[j+1]},dx=xy[k]-p.x,dy=xy[k+1]-p.y
+                  const l=Math.hypot(dx,dy)
+                  if(l>Math.min(w,h)*.16)segments.push({p,l,u:{x:dx/l,y:dy/l}})
+                }
+              }
+              if(cascade) cv.convexHull(c,hull)
+              const contour=cascade?hull:c
               cv.approxPolyDP(contour,poly,.023*cv.arcLength(contour,true),true)
               if(poly.rows!==4||!cv.isContourConvex(poly)) {reasons.add('non-quadrilateral');continue}
               const d=poly.data32S
@@ -164,18 +192,21 @@ export class Detector {
             } finally {c.delete()}
           }
         } finally {contours.delete()}
+        if(recover)joinSegments(segments,Math.min(w,h),q=>accept(q,true))
       }
-      candidates.sort((a,b)=>b.coverage*b.shape-a.coverage*a.shape)
+      candidates.sort((a,b)=>Number(a.segment)-Number(b.segment)||b.coverage*b.shape-a.coverage*a.shape)
       for(const candidate of candidates.splice(0,12)){
-        const edges=candidate.points.map((p,i)=>fitEdge(p,candidate.points[(i+1)%4],smooth.data,w,h,mode==='color'?data:null))
+        const edges=candidate.points.map((p,i)=>fitEdge(p,candidate.points[(i+1)%4],smooth.data,w,h,mode==='color'?data:null,enhanced&&mode==='color'))
         const support=edges.map(e=>e.support)
         const boundary=Math.min(...support)
-        if(boundary<.48) {reasons.add('weak-boundary');continue}
+        // Extrapolated intersections can span two unrelated objects. Require
+        // continuous support on every recovered side, even before quality gating.
+        if(boundary<(recover?.8:.48)) {reasons.add('weak-boundary');continue}
         const refined=edges.map((e,i)=>intersect(edges[(i+3)%4],e))
         if(refined.some(p=>!p||!inside(p))) {reasons.add('clipped');continue}
         const shape=cardGeometry(refined)
         if(!shape) {reasons.add('shape');continue}
-        if(method==='hybrid' && !hasDetail(shape.points,gray.data,w)) {reasons.add('featureless');continue}
+        if(cascade && !hasDetail(shape.points,gray.data,w)) {reasons.add('featureless');continue}
         const confidence=.55*shape.shape+.45*support.reduce((s,n)=>s+n)/4
         const coverage=area(shape.points)/(w*h)
         const rank=confidence+.18*coverage
@@ -183,7 +214,7 @@ export class Detector {
         if(!best||rank>best.rank) best={...shape,confidence,boundary,coverage,rank,method:mode}
       }
     }
-    if(method==='hybrid') {
+    if(cascade) {
       pass('canny')
       if(!best&&!reasons.has('featureless')) pass('adaptive')
       if(!best&&!reasons.has('featureless')) pass('color')
