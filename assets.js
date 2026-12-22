@@ -1,4 +1,4 @@
-self.assetVersion="e9830ce9d79cfbe0"
+self.assetVersion="2866567c07bddb64"
 self.assets=[
   "app.js",
   "back.svg",
@@ -26,6 +26,7 @@ self.assets=[
   "tesseract-core-simd-lstm.js",
   "tesseract-core-simd-lstm.wasm",
   "tesseract.min.js",
+  "title.onnx",
   "verifier.js",
   "vision.js",
   "worker.min.js"

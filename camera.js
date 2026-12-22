@@ -136,6 +136,7 @@ export function camera(engine,video,overlay,status,source,onFrame,onError) {
         const pts=d.detected?scalePoints(d.corners,small,overlay):guide(overlay.width,overlay.height)
         outline(overlay,pts,progress>0?'#36ed93':'#ffbd44',progress)
         status.textContent=unconfirmed?'Heading unclear · retry or capture manually':
+          d.reasons.includes('unclear-licence-title')?'Show the driver licence heading':
           d.reasons.includes('non-licence-layout')?'Check the licence or capture manually':
           !d.detected?'Align all four corners':!d.quality.ready?
           d.quality.reasons[0]||'Improve image quality':'Hold still · '+Math.round(progress*100)+'%'

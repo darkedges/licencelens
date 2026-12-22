@@ -2,6 +2,7 @@ import { RATIO, distance, validQuad, clamp } from './detector.js'
 import {scalarEnergy} from './focus.js'
 export { RATIO, validQuad }
 export const HOLD_MS = 1500
+export const MIN_FOCUS = 105
 
 export function guide(width, height) {
   const w = Math.min(width, height * RATIO) * 0.84
@@ -37,13 +38,25 @@ export function warp(cv,frame,points) {
   } finally {dst?.delete();src.delete()}
 }
 
-// Quality is assessed in the same card-relative plane for all camera orientations.
-export function quality(engine,d) {
-  if(!d.detected) return {ready:false,score:0,reasons:d.reasons}
+// The title model and quality gates share this rectification on a live frame.
+// Borrowed worker-owned Mat, valid up to the next projection or release.
+export function cardPatch(engine,corners) {
   const w=384,h=Math.round(w/RATIO),patch=engine.mat('quality')
-  project(engine.cv,engine.mat('gray'),d.corners,patch,w,h)
+  project(engine.cv,engine.mat('gray'),corners,patch,w,h)
+  return patch
+}
+
+export function focusScore(engine,patch){
+  const {cols:w,rows:h}=patch
+  return (engine.energy||scalarEnergy)(patch.data,w,h)/((w-16)*(h-16))
+}
+
+export function quality(engine,d,prepared,measuredFocus) {
+  if(!d.detected) return {ready:false,score:0,reasons:d.reasons}
+  const patch=prepared??cardPatch(engine,d.corners)
+  const w=patch.cols,h=patch.rows
   const a=patch.data
-  const lap=(engine.energy||scalarEnergy)(a,w,h)
+  const focus=measuredFocus??focusScore(engine,patch)
   let count=0,total=0,white=0,dark=0
   const tiles=new Uint32Array(12*8)
   for(let y=8;y<h-8;y++) for(let x=8;x<w-8;x++) {
@@ -52,7 +65,7 @@ export function quality(engine,d) {
     if(v<22) dark++
     total+=v;count++
   }
-  const focus=lap/count,exposure=total/count,clipping=white/count
+  const exposure=total/count,clipping=white/count
   // Local saturation significantly above the global background suggests specular glare.
   const hotspot=Math.max(...tiles)*96/(w*h)
   const glare=clipping>.006 && hotspot>.55 && hotspot-clipping>.4 && exposure<246
@@ -62,7 +75,7 @@ export function quality(engine,d) {
   if(exposure<85||dark/count>.4) reasons.push('Add light')
   if(exposure>246||clipping>.68) reasons.push('Reduce exposure')
   if(glare) reasons.push('Tilt to avoid glare')
-  if(focus<105) reasons.push('Hold steady to focus')
+  if(focus<MIN_FOCUS) reasons.push('Hold steady to focus')
   if(d.confidence<.74) reasons.push('Square up the card')
   const score=Math.min(d.confidence,clamp(focus/130),clamp(d.coverage/.32),d.boundary,
     clamp(exposure/100),clamp((255-exposure)/14),glare?.25:1)

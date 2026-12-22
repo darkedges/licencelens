@@ -32,8 +32,8 @@ async function processJob({id,op,frame,points,side}){
     }
     let value=engine.detect(frame,'enhanced')
     // Reverse layouts can be sparse. Only use the neural filter on the front.
-    if(verifier&&side!=='back')value=await layout.verify(engine,value,verifier)
-    value.quality=vision.quality(engine,value)
+    if(verifier&&side!=='back')value=await layout.verify(engine,value,verifier,layout.ACCEPT_SCORE,true)
+    value.quality??=vision.quality(engine,value)
     if(!verifier)value.quality={...value.quality,ready:false,score:0,reasons:['Manual capture only']}
     postMessage({id,value})
   } catch {postMessage({id,error:'Image processing failed'})}
