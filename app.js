@@ -260,6 +260,7 @@ function results(fields){
       const value=input.value.trim()||null
       const edited=value!==field.value
       note.textContent=edited?'Edited':value?Math.round(field.confidence*100)+'% OCR · '+field.source:'Check the original'
+      if(!edited&&value&&field.confidence<.75)note.textContent+=' · Check the original'
       input.setAttribute('aria-invalid',String(!value))
       $('#json').hidden=true
       $('#json').replaceChildren()

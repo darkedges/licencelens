@@ -1,5 +1,6 @@
 import { Stability, guide, RATIO } from './vision.js'
 import {recognise} from './ocr.js'
+import {titleBand} from './normalise.js'
 
 export function scalePoints(points, src, dst) {
   return points.map(p => ({x:p.x * dst.width/src.width, y:p.y * dst.height/src.height}))
@@ -185,6 +186,57 @@ export function camera(engine,video,overlay,status,source,onFrame,onError) {
   return {start,stop,capture}
 }
 
+// A long printed stripe can outvote the actual border on textured surfaces.
+// If the crop ends on the stripe, measure the intact opposite inset and
+// recover just the missing margin before rendering the full-resolution crop.
+export function restoreInset(frame,points,source){
+  const band=titleBand(frame)
+  if(!band)return points
+  const {width:w,height:h,data}=frame
+  const fromBottom=band.inverted
+  const gap=fromBottom?h-band.end:band.start
+  if(gap>w*.012)return points
+  const blue=x=>{
+    let n=0
+    for(let y=band.start;y<band.end;y++){
+      const p=4*(y*w+x)
+      if(data[p+2]-data[p+1]>26&&data[p+2]-data[p]>18)n++
+    }
+    return n>(band.end-band.start)*.55
+  }
+  let l=0,r=0
+  while(l<w&&!blue(l))l++
+  while(r<w&&!blue(w-1-r))r++
+  const inset=Math.max(l,r)
+  if(inset<w*.02||inset>w*.075)return points
+  const pixels=source.getContext('2d').getImageData(0,0,source.width,source.height).data
+  // The detected line may cut through the stripe itself. Walk outwards
+  // on the source image until the coloured ink ends.
+  function overshoot(left){
+    const edge=left?[0,3]:[1,2]
+    const row=(band.start+band.end)/(2*h)
+    const point=(a,b)=>({x:a.x+row*(b.x-a.x),y:a.y+row*(b.y-a.y)})
+    const p=point(...edge.map(i=>points[i])),q=point(...edge.map(i=>points[i^1]))
+    let d=0
+    for(;d<inset;d++){
+      const x=Math.round(p.x+d*(p.x-q.x)/w),y=Math.round(p.y+d*(p.y-q.y)/w)
+      const i=4*(y*source.width+x)
+      if(x<0||y<0||x>=source.width||y>=source.height||pixels[i+2]-pixels[i+1]<26)break
+    }
+    return d
+  }
+  if(!l)l=-overshoot(true)
+  if(!r)r=-overshoot(false)
+  const expanded=points.map((p,i)=>{
+    const across=points[i^1],opposite=points[3-i]
+    const dx=(inset-(i===0||i===3?l:r))/w
+    const dy=(i>=2)===fromBottom?(inset-gap)/h:0
+    return {x:p.x+dx*(p.x-across.x)+dy*(p.x-opposite.x),
+      y:p.y+dx*(p.y-across.y)+dy*(p.y-opposite.y)}
+  })
+  return expanded.every(p=>p.x>=0&&p.y>=0&&p.x<source.width&&p.y<source.height)?expanded:points
+}
+
 export async function loadImage(file,engine,source,side='front') {
   const url = URL.createObjectURL(file)
   try {
@@ -199,13 +251,23 @@ export async function loadImage(file,engine,source,side='front') {
     // Keep more edge detail on stills. A paper edge can otherwise win over
     // the card boundary after downsampling. Retry geometry misses only.
     const longest=Math.max(source.width,source.height)
-    for(const limit of longest>850?[1024,850]:[850]){
-      const ratio=Math.min(1,limit/longest)
+    const shortest=Math.min(source.width,source.height)
+    // Downsampling suppresses short, high-frequency edges on fabric. Only
+    // try smaller scales when no quadrilateral reached the classifier.
+    let previous=Infinity
+    for(const ratio of [Math.min(1,1024/longest),850/longest,448/shortest,320/shortest]){
+      if(ratio>=previous)continue
+      previous=ratio
       small.width=Math.round(source.width*ratio)
       small.height=Math.round(source.height*ratio)
       small.getContext('2d').drawImage(source,0,0,small.width,small.height)
       const card=await engine.detect(small,side)
-      if(card.detected)return scalePoints(card.corners,small,source)
+      if(card.detected){
+        const points=scalePoints(card.corners,small,source)
+        if(side==='front'&&ratio<=448/shortest)
+          return restoreInset(await engine.warp(source,points),points,source)
+        return points
+      }
       if(card.licenceScore!==undefined)break
     }
     return null

@@ -23,11 +23,45 @@ export const parsers=new Map(Object.keys(jurisdictions).map(code=>[code,{
   card:s=> (code==='VIC'?/^[A-Z0-9]{8}$/:/^[A-Z0-9]{5,14}$/).test(s)
 }]))
 
-export function readLines(data,side) {
-  return (data.blocks||[]).flatMap(b=>b.paragraphs.flatMap(p=>p.lines.map(l=>({
-    text:l.text.trim().toUpperCase().replace(/\s+/g,' '),
-    confidence:l.confidence/100,source:side,bbox:l.bbox
-  }))))
+// A unit and street number sometimes become a single OCR token. Separate
+// them only when the numeric ink has a unique, word-sized internal gap.
+function unitLine(text,words,frame){
+  const match=text.match(/^(U|UNIT|FLAT|APT) (\d{2,7}) ([A-Z' -]+)$/)
+  if(!match||!words?.[1]||!frame)return text
+  const {x0,x1,y0,y1}=words[1].bbox,h=y1-y0
+  const gaps=[]
+  let gap=0
+  for(let x=x0;x<x1;x++){
+    let ink=0
+    for(let y=y0;y<y1;y++)if(frame.data[4*(y*frame.width+x)]<175)ink++
+    if(ink<=h*.05)gap++
+    else if(gap){
+      if(gap>=h*.07&&x-gap>x0)gaps.push({x,width:gap})
+      gap=0
+    }
+  }
+  const wide=gaps.filter(g=>g.width>=h*.3)
+  if(gaps.length!==match[2].length-1||wide.length!==1)return text
+  const split=gaps.indexOf(wide[0])+1
+  return [match[1],match[2].slice(0,split),match[2].slice(split),match[3]].join(' ')
+}
+
+export function readLines(data,side,heading=false,frame){
+  const lines=[]
+  for(const block of data.blocks||[])for(const para of block.paragraphs)for(const l of para.lines){
+    const text=unitLine(l.text.trim().toUpperCase().replace(/\s+/g,' '),l.words,frame)
+    lines.push({text,confidence:l.confidence/100,source:side,bbox:l.bbox})
+    // Scratches alongside the words can lower the entire line score. Require
+    // an exact pair of adjacent, individually confident words in the band.
+    if(heading)for(let i=1;i<l.words?.length;i++){
+      const a=l.words[i-1],b=l.words[i]
+      const pair=(a.text+' '+b.text).toUpperCase()
+      if(!/^(?:DRIVER LICEN[CS]E|VICTORIA AUSTRALIA)$/.test(pair))continue
+      const confidence=Math.min(a.confidence,b.confidence)/100
+      if(confidence>=.8)lines.push({text:pair,confidence,source:side})
+    }
+  }
+  return lines
 }
 
 function evidence(lines,parse) {
@@ -44,9 +78,10 @@ function evidence(lines,parse) {
 const height=l=>l.bbox.y1-l.bbox.y0
 const aligned=(a,b)=>Math.abs(a.bbox.x0-b.bbox.x0)<Math.max(height(a),height(b))*.9
 const sameRow=(a,b)=>Math.abs(a.bbox.y1-b.bbox.y1)<Math.max(height(a),height(b))*.55
-function below(a,b){
+function below(a,b,number=false,street=false){
   const dy=b.bbox.y0-a.bbox.y1,h=Math.max(height(a),height(b))
-  return aligned(a,b)&&dy>=-h*.2&&dy<h*1.1&&height(b)>=height(a)*.6&&height(b)<=height(a)*2.2
+  const right=number&&Math.abs(a.bbox.x1-b.bbox.x1)<h*.65
+  return (aligned(a,b)||right)&&dy>=-h*.2&&dy<h*(street?2:1.1)&&height(b)>=height(a)*.6&&height(b)<=height(a)*2.2
 }
 
 // Older Victorian fronts have separate text columns. Pair adjacent baselines
@@ -63,8 +98,9 @@ export function vicColumns(lines){
   for(const a of body){
     const label=a.text.replace(/[:.]$/,'').trim()
     for(const b of body){
-      if(!below(a,b))continue
-      if(/^(?:LICEN[CS]E|CARD) (?:NO|NUMBER|#)$/.test(label)){
+      const number=/^(?:LICEN[CS]E|CARD) (?:NO|NUMBER|#)$/.test(label)
+      if(!below(a,b,number,/\b[A-Z]{2,3} \d{4}$/.test(b.text)))continue
+      if(number){
         add(label+': '+b.text,a,b)
         if(!/^LICEN[CS]E /.test(label)||!parsers.get('VIC').licence(b.text.replace(/\s/g,'')))continue
         // Given names and surname occupy the two baselines opposite the ID.
@@ -80,12 +116,33 @@ export function vicColumns(lines){
       }else if(/^CONDITIONS?$/.test(label)&&/^[A-Z](?:[, ]+[A-Z])*$/.test(b.text)){
         add(label+': '+b.text,a,b)
       }else if(/^(?:(?:U|UNIT|FLAT|APT) ?\d+[A-Z]? ?[\/ ] ?)?\d+[A-Z]?(?:[\/-]\d+[A-Z]?)? [A-Z' -]+$/.test(a.text)
+        &&/\b(?:ST|STREET|RD|ROAD|AVE|AVENUE|LN|LANE|DR|DRIVE|CLOSE|CL|CT|COURT|CRES|CRESCENT|PL|PLACE|WAY|HWY|HIGHWAY|PDE|PARADE|TCE|TERRACE|BLVD|BOULEVARD|GR|GROVE|CIRCUIT|RISE|MEWS)$/.test(a.text)
         &&/^[A-Z' -]+ (?:NSW|VIC|WA|SA|ACT|NT|QLD|TAS) \d{4}$/.test(b.text)){
         add('ADDRESS: '+a.text+' '+b.text,a,b)
       }
     }
   }
   return out
+}
+
+// Worn VIC date panels can lose the word BIRTH. Require two independent
+// scales to agree on both dates and the label positions. Flag for review.
+export function vicDatePair(fine,other){
+  function panel(lines,pattern,min){
+    const front=lines.filter(l=>l.source==='front'&&l.bbox)
+    const values=front.filter(l=>l.confidence>=.9&&date(l.text))
+    if(values.length!==2)return
+    const [expiry,birth]=values.sort((a,b)=>a.bbox.x0-b.bbox.x0)
+    if(!sameRow(expiry,birth)||expiry.bbox.x1>=birth.bbox.x0)return
+    if(!front.some(l=>l.confidence>=.8&&l.text==='LICENCE EXPIRY'&&below(l,expiry)))return
+    if(!front.some(l=>l.confidence>=min&&pattern.test(l.text)&&below(l,birth)))return
+    const end=date(expiry.text),start=date(birth.text)
+    if(+start.slice(-4)>=+end.slice(-4))return
+    return {start,end}
+  }
+  const a=panel(fine,/^DATE$/,.8),b=panel(other,/^DATE OF [A-Z]{1,5}$/,.45)
+  if(!a||a.start!==b?.start||a.end!==b.end)return []
+  return [{text:'DOB: '+a.start,confidence:.68,source:'front'}]
 }
 
 export function parseLicence(front,back=[],columns=[]) {
@@ -124,11 +181,12 @@ export function parseLicence(front,back=[],columns=[]) {
   }
   fields.date_of_birth=labelled(front,/\b(?:DATE OF BIRTH|DOB|BIRTH DATE)\s*:?\s*(.+)$/,date)
   fields.expiry_date=labelled(front,/\b(?:EXPIRY(?: DATE)?|EXPIRES|VALID UNTIL)\s*:?\s*(.+)$/,date)
-  const updated=sides.filter(l=>l.source==='back'&&/\b(?:NEW |CHANGE OF )?ADDRESS\b/.test(l.text))
+  const updated=sides.filter(l=>l.source==='back'&&/^(?:NEW |CHANGE OF )?ADDRESS\b/.test(l.text)&&
+    !/\b(?:LABEL|NOTIFY|NOTIFIED|AFFIX)\b/.test(l.text))
   fields.address=labelled(updated.length?updated:front,/\bADDRESS\s*:?\s*(.+)$/,
     s=>/\b(?:NSW|VIC|WA|SA|ACT|NT|QLD|TAS) \d{4}$/.test(s)?s:null)
   fields.licence_type=labelled(sides,/^(?:VEHICLE CLASS|LICENCE TYPE|CLASS)\s*:?\s+([A-Z0-9, ]+)$/,
     s=>/\bCONDITIONS?\b/.test(s)?null:s)
-  fields.conditions=labelled(sides,/^CONDITIONS?\s*:?\s+([A-Z0-9, ]+)$/)
+  fields.conditions=labelled(sides,/^CONDITIONS?\s*:?\s+([A-Z0-9, ]+)$/,s=>/\bCARRY LICENCE\b/.test(s)?null:s)
   return fields
 }

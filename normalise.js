@@ -8,9 +8,14 @@ export function titleBand({data,width:w,height:h}){
   const step=Math.max(1,Math.floor(w/96)),rows=[]
   for(let y=0;y<h;y++){
     const samples=[]
-    for(let x=step>>1;x<w;x+=step)samples.push(luminance(data,4*(y*w+x)))
+    let blue=0
+    for(let x=step>>1;x<w;x+=step){
+      const p=4*(y*w+x)
+      samples.push(luminance(data,p))
+      if(data[p+2]-data[p+1]>26&&data[p+2]-data[p]>18)blue++
+    }
     samples.sort((a,b)=>a-b)
-    rows.push(samples[Math.floor(samples.length*.6)])
+    rows.push(blue>samples.length*.55?0:samples[Math.floor(samples.length*.6)])
   }
   const paper=rows.slice().sort((a,b)=>a-b)[Math.floor(h*.6)]
   const limit=Math.min(112,paper*.68)

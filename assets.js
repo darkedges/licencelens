@@ -1,4 +1,4 @@
-self.assetVersion="efd14c97cc307f06"
+self.assetVersion="6fae02dea4d98b33"
 self.assets=[
   "app.js",
   "back.svg",
