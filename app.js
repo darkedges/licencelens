@@ -1,7 +1,7 @@
 import {camera,loadImage,outline,scalePoints} from './camera.js'
 import {createEngine} from './engine.js'
 import {guide,validQuad} from './vision.js'
-import {labels} from './parsers.js'
+import {labels,parsers} from './parsers.js'
 import {recognise} from './ocr.js'
 
 const $ = selector => document.querySelector(selector)
@@ -10,7 +10,13 @@ const source = $('#source'), output = document.createElement('canvas')
 const images = {}
 let engine, version=0, scanner, side = 'front', points, mode, request, flipped = false
 const status = $('#status')
-if('serviceWorker' in navigator) {
+// frameElement is null across origins. The host explicitly opts into the
+// collection contract. Embedded assets ship with the host app.
+const host=window.frameElement?.getAttribute('data-licence-collector')==='v1'?window.frameElement:null
+if(host){
+  $('header').hidden=true
+  $('#results button[type=submit]').textContent='Use reviewed details'
+}else if('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./offline.js',{updateViaCache:'none'})
     .then(()=>navigator.serviceWorker.ready)
     .then(()=>{ $('.local').textContent='Offline ready' })
@@ -268,12 +274,30 @@ function results(fields){
       const value=values[key].trim()||null
       report[key]=value===item.value?item:{value,source:'manual',confidence:null}
     }
+    if(host){
+      if(fields.document_type.value!=='driver_licence'||report.document_type.value!=='driver_licence'){
+        alertUser('Retake the front with the driver licence heading clearly visible.')
+        return
+      }
+      const rules=parsers.get(report.jurisdiction.value)
+      if(!rules||!rules.licence((report.licence_number.value||'').replace(/\s/g,''))){
+        alertUser('Check the issuing state abbreviation and licence number against the card.')
+        return
+      }
+      // Deliver only the reviewed fields on the specific same-origin element.
+      // No images, global messages, storage or return URL.
+      host.dispatchEvent(new CustomEvent('licence-reviewed',{detail:report}))
+      reset()
+      return
+    }
     $('#json').textContent=JSON.stringify(report,null,2)
     $('#json').hidden=false
   }
   $('#send').hidden=true
   form.hidden=false
-  show('review','Review details','Check every field. Scores are OCR estimates. Unknown fields are left blank.')
+  show('review','Review details',host
+    ? 'Check each field against your card. Only the reviewed details will return to the app.'
+    : 'Check every field. Scores are OCR estimates. Unknown fields are left blank.')
   if(!fields.document_type.value||!fields.jurisdiction.value)
     alertUser('Could not identify an Australian driver licence. Check orientation, focus and glare.')
 }

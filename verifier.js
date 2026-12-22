@@ -84,8 +84,8 @@ export async function loadVerifier(){
   return createVerifier(ort,model)
 }
 
-// Lowest validation FPR at >= 98% recall on the frozen threshold sweep.
-export const ACCEPT_SCORE=.35
+// Front-only v2 model. Lowest validation FPR at >= 99.5% crop recall.
+export const ACCEPT_SCORE=.02
 export async function verify(engine,d,verifier,threshold=ACCEPT_SCORE) {
   if(!d.detected)return d
   const start=performance.now()
