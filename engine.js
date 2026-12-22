@@ -20,16 +20,16 @@ export async function createEngine() {
     if(error)job.reject(new Error(error))
     else job.resolve(value)
   }
-  function run(op,canvas,points,side) {
+  function run(op,canvas,points,side,radius) {
     if(closed)return Promise.reject(new Error('Scanner closed'))
     const frame=canvas?.getContext('2d',{willReadFrequently:true}).getImageData(0,0,canvas.width,canvas.height)
     return new Promise((resolve,reject)=>{
       const id=++counter
       pending.set(id,{resolve,reject,timer:setTimeout(close,30000)})
-      worker.postMessage({id,op,frame,points,side},frame?[frame.data.buffer]:[])
+      worker.postMessage({id,op,frame,points,side,radius},frame?[frame.data.buffer]:[])
     })
   }
   const {verifier}=await run('init')
   return {verifier,detect:(canvas,side='front')=>run('detect',canvas,null,side),warp:(canvas,points)=>run('warp',canvas,points),
-    normalise:canvas=>run('normalise',canvas),release:()=>run('release').catch(()=>{}),close}
+    normalise:(canvas,radius)=>run('normalise',canvas,null,null,radius),release:()=>run('release').catch(()=>{}),close}
 }

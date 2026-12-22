@@ -13,7 +13,7 @@ const ready = Promise.all([
   const verifier=await layout.loadVerifier().catch(()=>null)
   return {engine,vision,layout,verifier}
 })
-async function processJob({id,op,frame,points,side}){
+async function processJob({id,op,frame,points,side,radius}){
   try {
     const {engine,vision,layout,verifier}=await ready
     if(op==='init') return postMessage({id,value:{verifier:!!verifier}})
@@ -23,7 +23,7 @@ async function processJob({id,op,frame,points,side}){
     }
     if(op==='normalise'){
       const {normalise}=await import('./normalise.js')
-      const value=normalise(frame)
+      const value=normalise(frame,radius)
       return postMessage({id,value},[value.data.buffer])
     }
     if(op==='warp') {

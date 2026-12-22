@@ -96,7 +96,7 @@ export function camera(engine,video,overlay,status,source,onFrame,onError) {
         headingCheck=controller
         const timer=setTimeout(()=>controller.abort(),15000)
         try {
-          const fields=await recognise({front:prepared},engine,controller.signal,()=>{})
+          const fields=await recognise({front:prepared},engine,controller.signal,()=>{},{headingOnly:true})
           unconfirmed=!fields.document_type.value
         } catch {
           if(id===generation)unconfirmed=true
@@ -196,11 +196,18 @@ export async function loadImage(file,engine,source,side='front') {
     source.height = Math.round(image.naturalHeight * scale)
     source.getContext('2d',{willReadFrequently:true}).drawImage(image,0,0,source.width,source.height)
     const small = document.createElement('canvas')
-    const ratio = Math.min(1,850/Math.max(source.width,source.height))
-    small.width = Math.round(source.width*ratio)
-    small.height = Math.round(source.height*ratio)
-    small.getContext('2d').drawImage(source,0,0,small.width,small.height)
-    const card = await engine.detect(small,side)
-    return card.detected ? scalePoints(card.corners,small,source) : null
+    // Keep more edge detail on stills. A paper edge can otherwise win over
+    // the card boundary after downsampling. Retry geometry misses only.
+    const longest=Math.max(source.width,source.height)
+    for(const limit of longest>850?[1024,850]:[850]){
+      const ratio=Math.min(1,limit/longest)
+      small.width=Math.round(source.width*ratio)
+      small.height=Math.round(source.height*ratio)
+      small.getContext('2d').drawImage(source,0,0,small.width,small.height)
+      const card=await engine.detect(small,side)
+      if(card.detected)return scalePoints(card.corners,small,source)
+      if(card.licenceScore!==undefined)break
+    }
+    return null
   } finally { URL.revokeObjectURL(url) }
 }

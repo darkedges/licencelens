@@ -3,6 +3,7 @@ import {createEngine} from './engine.js'
 import {guide,validQuad} from './vision.js'
 import {labels,parsers} from './parsers.js'
 import {recognise} from './ocr.js'
+import {titleBand} from './normalise.js'
 
 const $ = selector => document.querySelector(selector)
 const all = selector => [...document.querySelectorAll(selector)]
@@ -166,14 +167,16 @@ async function preview(prepared) {
     output.width=image.width
     output.height=image.height
     output.getContext('2d').putImageData(new ImageData(image.data,image.width,image.height),0,0)
-    if (flipped) {
+    if (flipped !== (side==='front' && !!titleBand(image)?.inverted)) {
       const ctx = output.getContext('2d')
       ctx.setTransform(-1,0,0,-1,output.width,output.height)
       ctx.drawImage(output,0,0)
     }
     $('#corrected').src = output.toDataURL('image/png')
     $('#accept span').textContent = side === 'front' && !images.back ? 'Continue to back' : 'Review photos'
-    show('preview','Check the ' + side,'Make sure all four edges are visible and the text is clear.')
+    show('preview','Check the ' + side,side==='front'&&!images.back
+      ? 'Check the crop and orientation. Text recognition runs after you add the back.'
+      : 'Make sure all four edges are visible and the text is clear.')
   } catch {
     if(id!==version)return
     adjust()
